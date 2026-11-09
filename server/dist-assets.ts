@@ -17,6 +17,12 @@ function getCacheControl(asset: DistAsset) {
   return "public, max-age=3600";
 }
 
+// RSS feeds and the Markdown copies of posts repeat the HTML pages; keep them
+// out of search results while leaving them reachable for readers and agents.
+function isNoindexAsset(asset: DistAsset) {
+  return asset.routePath.endsWith("/rss.xml") || asset.routePath.endsWith(".md");
+}
+
 function matchesIfNoneMatch(ifNoneMatch: string | null, etag: string) {
   if (!ifNoneMatch) return false;
 
@@ -44,6 +50,9 @@ export function createDistAssetsSubrouter() {
     router.get(asset.routePath, ({ request, set }) => {
       set.headers["cache-control"] = getCacheControl(asset);
       set.headers.etag = asset.etag;
+      if (isNoindexAsset(asset)) {
+        set.headers["x-robots-tag"] = "noindex";
+      }
 
       if (matchesIfNoneMatch(request.headers.get("if-none-match"), asset.etag)) {
         set.status = 304;

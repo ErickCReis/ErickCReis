@@ -82,6 +82,33 @@ describe("dist asset cache validation", () => {
   });
 });
 
+describe("dist asset robots header", () => {
+  it("marks RSS feeds and Markdown copies of posts as noindex", async () => {
+    const app = createDistAssetsSubrouter();
+
+    for (const path of [
+      "/rss.xml",
+      "/pt-BR/rss.xml",
+      "/blog/why-this-site-is-live.md",
+      "/pt-BR/blog/why-this-site-is-live.md",
+    ]) {
+      const response = await app.handle(new Request(`http://localhost${path}`));
+      expect(response.status).toBe(200);
+      expect(response.headers.get("x-robots-tag")).toBe("noindex");
+    }
+  });
+
+  it("leaves HTML pages indexable", async () => {
+    const app = createDistAssetsSubrouter();
+
+    for (const path of ["/", "/blog", "/pt-BR/blog/why-this-site-is-live"]) {
+      const response = await app.handle(new Request(`http://localhost${path}`));
+      expect(response.status).toBe(200);
+      expect(response.headers.get("x-robots-tag")).toBeNull();
+    }
+  });
+});
+
 describe("dist asset trailing slash", () => {
   it("redirects slashed paths to the canonical form, keeping the query", async () => {
     const app = createDistAssetsSubrouter();
