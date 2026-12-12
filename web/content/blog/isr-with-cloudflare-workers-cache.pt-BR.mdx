@@ -1,0 +1,130 @@
+---
+title: "ISR sob demanda com Cloudflare Workers Cache"
+description: Como um segundo entrypoint com cache e purge por tag dão ISR sob demanda a um app TanStack Start sem colocar o admin atrás do cache.
+date: "2026-12-12"
+tags: [cloudflare, caching, typescript, architecture]
+---
+
+Este site serve HTML estático a partir de um [servidor Bun](/pt-BR/blog/shipping-astro-from-a-bun-server), então mudar uma frase exige um novo build. Um app com painel de admin quer o contrário. As páginas públicas leem o texto do banco, uma edição precisa aparecer sem deploy, e mesmo assim uma visita não deveria custar uma consulta.
+
+Isso é ISR sob demanda. A página é renderizada uma vez, a cópia guardada é servida, e ela é descartada quando o conteúdo muda. Quem guarda é o [Workers Cache](https://developers.cloudflare.com/workers/cache/). Ele coloca um cache de borda na frente de um entrypoint do Worker, e num hit o código do entrypoint não roda. Este é o setup de um app TanStack Start com uma página em cache, a home.
+
+## Dois entrypoints no mesmo Worker
+
+O cache é uma configuração por entrypoint. Ligá-lo no `default` o colocaria na frente do admin e de todas as server functions. Então o Worker ganha um segundo entrypoint, o `PageCache`, e só ele tem cache.
+
+No meu [último post sobre o Alchemy](/pt-BR/blog/pull-request-previews-with-alchemy), eu fixei o Alchemy 0.94. Este app usa o Alchemy v2, em que `entrypoints` guarda a configuração de cache e um binding `WorkerEntrypoint` permite que o `default` chame o `PageCache`:
+
+```ts
+interface PageCacheEntrypoint extends Rpc.WorkerEntrypointBranded {
+  purge(): Promise<CachePurgeResult>;
+}
+
+export const Web = Cloudflare.Website.Vite(
+  "web",
+  Effect.gen(function* () {
+    return {
+      rootDir: "../../apps/web",
+      entrypoints: {
+        default: { cache: { enabled: false } },
+        PageCache: { cache: { enabled: true } },
+      },
+      env: {
+        PAGE_CACHE: Cloudflare.WorkerEntrypoint<PageCacheEntrypoint>("PageCache"),
+      },
+    };
+  }),
+);
+```
+
+Os dois entrypoints ficam no server entry e compartilham o handler do TanStack Start:
+
+```ts
+import handler, { createServerEntry } from "@tanstack/react-start/server-entry";
+import { WorkerEntrypoint } from "cloudflare:workers";
+
+import { PAGE_CACHE_TAG, serveWithPageCache, withPageCacheHeaders } from "./server/page-cache";
+
+export class PageCache extends WorkerEntrypoint {
+  override async fetch(request: Request): Promise<Response> {
+    return withPageCacheHeaders(await handler.fetch(request));
+  }
+
+  purge(): Promise<CachePurgeResult> {
+    if (!this.ctx.cache) return Promise.resolve({ success: true, errors: [] });
+    return this.ctx.cache.purge({ tags: [PAGE_CACHE_TAG] });
+  }
+}
+
+export default createServerEntry({
+  fetch(request, options) {
+    return serveWithPageCache(request, (current) => handler.fetch(current, options));
+  },
+});
+```
+
+```mermaid center
+flowchart TB
+  Visitor(["GET /?utm_source=..."]) --> Default["entrypoint default<br/>sem cache"]
+  Default -->|"todo o resto"| Render["Handler do TanStack Start"]
+  Default -->|"GET / público"| Edge["Workers Cache"]
+  Edge -->|"HIT"| Default
+  Edge -->|"MISS"| Cache["PageCache.fetch<br/>TanStack Start + banco"]
+  Admin(["Admin salva uma edição"]) --> Purge["PAGE_CACHE.purge()"]
+  Purge --> Edge
+```
+
+## Uma entrada de cache para a página
+
+O `default` roda em toda requisição e decide quais passam pelo cache:
+
+```ts
+import { env } from "cloudflare:workers";
+
+export async function serveWithPageCache(request: Request, render: Render): Promise<Response> {
+  if (!isCacheableRequest(request)) return render(request);
+
+  // Every visitor asks for the same thing: a bare "/" with no cookies.
+  const url = new URL("/", new URL(request.url).origin);
+  const response = await env.PAGE_CACHE.fetch(url, {
+    headers: Object.fromEntries(canonicalHeaders(request)),
+  });
+
+  const headers = new Headers(response.headers);
+  headers.delete("cache-tag");
+  headers.delete("cloudflare-cdn-cache-control");
+  const status = response.headers.get("cf-cache-status");
+  if (status) headers.set("x-page-cache", status.toLowerCase());
+  return new Response(response.body, { status: response.status, headers });
+}
+```
+
+O `isCacheableRequest` aceita um `GET` em `/` sem header `Authorization` e sem cookie de sessão. Todo o resto vai direto para o `render`, então uma requisição autenticada nunca passa pelo cache.
+
+A chave de cache inclui a query string e ignora os cookies. As duas coisas importam aqui. `/?utm_source=x` ganharia uma entrada própria, então a URL enviada ao `PageCache` é sempre um `/` limpo. E a requisição que der miss é a que fica guardada para todo mundo, então o `canonicalHeaders` remove `cookie`, `authorization` e os headers condicionais e de cache antes da chamada.
+
+Do outro lado, o `withPageCacheHeaders` adiciona três headers à resposta:
+
+- `cloudflare-cdn-cache-control: public, max-age=86400` mantém a página na borda por um dia.
+- `cache-control: no-cache` faz o navegador revalidar, então ninguém fica com HTML antigo depois de um purge.
+- `cache-tag: page:home` é o nome que o purge usa.
+
+Ele só os adiciona a uma resposta `200` em HTML, sem `set-cookie` e sem `no-store`. Essa última checagem existe por causa do fallback. Quando o banco está fora do ar, o loader devolve o texto padrão, e o callback `headers` da rota marca essa resposta com `Cache-Control: no-store`. O visitante ainda recebe uma página, e a borda não a guarda por um dia.
+
+## Purge depois de uma edição
+
+Um entrypoint só consegue fazer purge do próprio cache, e é por isso que `purge()` é um método do `PageCache`. A server function que salva uma edição grava no banco e depois chama `env.PAGE_CACHE.purge()` pelo mesmo binding. O purge não precisa de token de API nem de zone ID.
+
+A chamada fica num `try`/`catch` que só registra o erro. A gravação já foi concluída, então um purge com falha não deveria derrubar o salvamento. A checagem de `ctx.cache` cobre uma execução sem cache atrás do entrypoint.
+
+Com mais páginas em cache, o mesmo entrypoint serve. Basta derivar a tag do pathname e passar as tags afetadas para o `purge`.
+
+## Quanto custa
+
+Um hit ainda executa as poucas linhas do `default`. Ele pula o `PageCache`, então o TanStack Start e o banco ficam de fora.
+
+O `purge` apaga a entrada, então o primeiro visitante depois de uma edição espera uma renderização completa. Numa página que muda poucas vezes por mês, prefiro pagar isso a mostrar texto antigo.
+
+A versão do Worker faz parte da chave de cache por padrão, então todo deploy começa com o cache vazio.
+
+O Alchemy v2 ainda está em beta, e a configuração de `entrypoints` pode mudar até ele estabilizar.
