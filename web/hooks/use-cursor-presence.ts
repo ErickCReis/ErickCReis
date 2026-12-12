@@ -10,7 +10,7 @@ import {
 import { getCursorDocumentSize, pickCursorSlotColor } from "@web/lib/cursor";
 import { publishCursor, subscribeCursor } from "@web/lib/api";
 import type { CursorState } from "@web/types/home";
-import { createEffect, createMemo, createSignal, onCleanup, onMount } from "solid-js";
+import { createEffect, createMemo, createSignal, onCleanup, onSettled } from "solid-js";
 
 function getDocumentSize() {
   return getCursorDocumentSize(document.documentElement);
@@ -46,26 +46,38 @@ export function useCursorPresence() {
     throttledPublishCursorPosition(point);
   };
 
-  createEffect(() => {
-    const x = mouse.x;
-    const y = mouse.y;
-    if (!mouse.sourceType || !Number.isFinite(x) || !Number.isFinite(y)) {
-      return;
-    }
+  createEffect(
+    () => {
+      const sourceType = mouse.sourceType;
+      const x = mouse.x;
+      const y = mouse.y;
+      if (!sourceType || !Number.isFinite(x) || !Number.isFinite(y)) {
+        return null;
+      }
 
-    const point =
-      mouse.sourceType === "touch" ? { x: x + window.scrollX, y: y + window.scrollY } : { x, y };
+      return { sourceType, x, y };
+    },
+    (sample) => {
+      if (!sample) {
+        return;
+      }
 
-    localViewportPoint = {
-      x: point.x - window.scrollX,
-      y: point.y - window.scrollY,
-    };
-    updateLocalCursorPosition(point);
-  });
+      const point =
+        sample.sourceType === "touch"
+          ? { x: sample.x + window.scrollX, y: sample.y + window.scrollY }
+          : { x: sample.x, y: sample.y };
+
+      localViewportPoint = {
+        x: point.x - window.scrollX,
+        y: point.y - window.scrollY,
+      };
+      updateLocalCursorPosition(point);
+    },
+  );
 
   onCleanup(() => throttledPublishCursorPosition.clear());
 
-  onMount(() => {
+  onSettled(() => {
     const handleScroll = () => {
       setDocumentSize(getDocumentSize());
 
@@ -119,12 +131,12 @@ export function useCursorPresence() {
     const handleResize = () => setDocumentSize(getDocumentSize());
     window.addEventListener("resize", handleResize, { passive: true });
 
-    onCleanup(() => {
+    return () => {
       window.removeEventListener("scroll", handleScroll);
       unsubscribe();
       window.clearInterval(staleInterval);
       window.removeEventListener("resize", handleResize);
-    });
+    };
   });
 
   const cursors = createMemo(() => {

@@ -1,7 +1,8 @@
 import { clsx } from "clsx";
 import { formatCursorPosition } from "@web/lib/cursor";
 import type { CursorState } from "@web/types/home";
-import { For, createMemo, type JSX } from "solid-js";
+import { For, createMemo } from "solid-js";
+import type { JSX } from "@solidjs/web";
 import { t } from "virtual:translate";
 
 type CursorPresenceLayerProps = {

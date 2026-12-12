@@ -1,7 +1,7 @@
 /** @jsx emailElement */
 
-import type { JSX, ParentProps } from "solid-js";
-import { escape, renderToString, ssrElement } from "solid-js/web";
+import type { ParentProps } from "solid-js";
+import { escape, renderToString, ssrElement, type JSX } from "@solidjs/web";
 
 const fontFamily = "Arial, Helvetica, sans-serif";
 

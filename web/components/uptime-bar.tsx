@@ -31,7 +31,7 @@ export function UptimeBar(props: UptimeBarProps) {
                 "background-color": getBarColor(day.uptimePercent),
                 height: "100%",
               }}
-              tabIndex={0}
+              tabindex={0}
               role="img"
               aria-label={
                 day.uptimePercent === null

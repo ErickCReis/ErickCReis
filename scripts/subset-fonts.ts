@@ -296,7 +296,9 @@ async function pageCharacters(html: string) {
     .on("head, script, style, template, noscript", {
       element(el) {
         skip++;
-        el.onEndTag(() => void skip--);
+        el.onEndTag(() => {
+          skip--;
+        });
       },
     })
     .on("input, textarea", {

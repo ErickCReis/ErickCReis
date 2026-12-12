@@ -1,5 +1,5 @@
 /** @jsx emailElement */
-/* oxlint-disable no-unused-vars -- emailElement is referenced by Bun's JSX transform. */
+/* oxlint-disable no-unused-vars, typescript/no-meaningless-void-operator -- emailElement is referenced by Bun's JSX transform. */
 
 import {
   EmailCard,

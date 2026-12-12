@@ -1,5 +1,5 @@
 import { t } from "virtual:translate";
-import { createMemo, createSignal, onCleanup, onMount } from "solid-js";
+import { createMemo, createSignal, onSettled } from "solid-js";
 import {
   PanelTrigger,
   PanelContent,
@@ -25,12 +25,12 @@ export function WebSocketPanel() {
 
   const [connectedMs, setConnectedMs] = createSignal(0);
 
-  onMount(() => {
+  onSettled(() => {
     const interval = setInterval(() => {
       const started = connectionStartedAt();
       setConnectedMs(started != null ? Date.now() - started : 0);
     }, 1000);
-    onCleanup(() => clearInterval(interval));
+    return () => clearInterval(interval);
   });
 
   return (

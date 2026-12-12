@@ -1,4 +1,4 @@
-import { onMount } from "solid-js";
+import { onSettled } from "solid-js";
 import { fetchPostViewCounts, formatViewCountLabel } from "@web/lib/blog-views";
 
 type BlogViewCountsHydratorProps = {
@@ -6,7 +6,7 @@ type BlogViewCountsHydratorProps = {
 };
 
 export function BlogViewCountsHydrator(props: BlogViewCountsHydratorProps) {
-  onMount(() => {
+  onSettled(() => {
     const placeholders = Array.from(
       document.querySelectorAll<HTMLSpanElement>("[data-post-view-count]"),
     );

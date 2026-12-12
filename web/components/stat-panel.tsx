@@ -1,5 +1,6 @@
 import { clsx } from "clsx";
-import { createContext, For, Show, useContext, type Accessor, type JSX } from "solid-js";
+import { createContext, For, Show, useContext, type Accessor } from "solid-js";
+import type { JSX } from "@solidjs/web";
 import type { TelemetryDetail } from "@web/types/home";
 import { t } from "virtual:translate";
 
@@ -9,12 +10,10 @@ const PanelContext = createContext<{
   primaryColor: string;
   onRelease: () => void;
 }>();
-const PanelRenderModeContext = createContext<Accessor<"trigger" | "content">>();
+const PanelRenderModeContext = createContext<Accessor<"trigger" | "content"> | null>(null);
 
 function usePanelContext() {
-  const ctx = useContext(PanelContext);
-  if (!ctx) throw new Error("Panel compound components must be used inside PanelProvider");
-  return ctx;
+  return useContext(PanelContext);
 }
 
 function useRenderMode() {
@@ -29,7 +28,7 @@ export function PanelProvider(props: {
   children: JSX.Element;
 }) {
   return (
-    <PanelContext.Provider
+    <PanelContext
       value={{
         isActive: props.isActive,
         isPinned: props.isPinned,
@@ -38,7 +37,7 @@ export function PanelProvider(props: {
       }}
     >
       {props.children}
-    </PanelContext.Provider>
+    </PanelContext>
   );
 }
 
@@ -46,11 +45,7 @@ export function PanelRenderModeProvider(props: {
   mode: "trigger" | "content";
   children: JSX.Element;
 }) {
-  return (
-    <PanelRenderModeContext.Provider value={() => props.mode}>
-      {props.children}
-    </PanelRenderModeContext.Provider>
-  );
+  return <PanelRenderModeContext value={() => props.mode}>{props.children}</PanelRenderModeContext>;
 }
 
 export function PanelTrigger(props: { tag: string; current: string }) {

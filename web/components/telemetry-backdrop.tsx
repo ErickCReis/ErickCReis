@@ -1,5 +1,5 @@
 import { clsx } from "clsx";
-import { createSignal, For, onCleanup, onMount, type Component } from "solid-js";
+import { createSignal, For, onCleanup, onSettled, untrack, type Component } from "solid-js";
 import { PanelProvider, PanelRenderModeProvider } from "@web/components/stat-panel";
 import { fetchStatsHistory } from "@web/stats/history";
 import { subscribeStatsStream } from "@web/stats/stream";
@@ -158,7 +158,7 @@ export function TelemetryBackdrop(props: {
     const existing = motionSeedById[panelId];
     if (existing) return existing;
 
-    const viewport = viewportSize();
+    const viewport = untrack(viewportSize);
     const pathIndex = Math.floor(Math.random() * PREDEFINED_LONG_PATHS.length);
     const nextSeed: PanelMotionSeed = {
       pathIndex,
@@ -201,7 +201,7 @@ export function TelemetryBackdrop(props: {
     setActivePanel(null);
   };
 
-  onMount(() => {
+  onSettled(() => {
     const controller = new AbortController();
 
     void fetchStatsHistory().catch((error) => console.error(error));
@@ -222,11 +222,11 @@ export function TelemetryBackdrop(props: {
     applyViewport(window.innerWidth, window.innerHeight);
     window.addEventListener("resize", onResize, { passive: true });
 
-    onCleanup(() => {
+    return () => {
       controller.abort();
       window.removeEventListener("resize", onResize);
       if (resizeTimeout !== 0) window.clearTimeout(resizeTimeout);
-    });
+    };
   });
 
   onCleanup(() => {
@@ -327,7 +327,7 @@ export function TelemetryBackdrop(props: {
                         ? "text-slate-100/92"
                         : "text-slate-300/74 hover:text-slate-100/92",
                     )}
-                    aria-pressed={isPinned()}
+                    aria-pressed={isPinned() ? "true" : "false"}
                   >
                     <PanelRenderModeProvider mode="trigger">
                       <StatPanel />
