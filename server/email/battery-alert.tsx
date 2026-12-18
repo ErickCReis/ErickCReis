@@ -1,5 +1,5 @@
+/** @jsxRuntime classic */
 /** @jsx emailElement */
-/* oxlint-disable no-unused-vars, typescript/no-meaningless-void-operator -- emailElement is referenced by Bun's JSX transform. */
 
 import {
   EmailCard,
@@ -9,8 +9,6 @@ import {
   emailElement,
   renderEmail,
 } from "@server/email/components";
-
-void emailElement;
 
 type BatteryAlert = {
   batteryPercent: number;

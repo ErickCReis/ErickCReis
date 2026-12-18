@@ -1,17 +1,17 @@
+/** @jsxRuntime classic */
 /** @jsx emailElement */
 
 import type { ParentProps } from "solid-js";
-import { escape, renderToString, ssrElement, type JSX } from "@solidjs/web";
+import { escape, renderToString, ssrElement, type JSX as SolidJSX } from "@solidjs/web";
 
 const fontFamily = "Arial, Helvetica, sans-serif";
 
 type EmailElementType =
-  | keyof JSX.IntrinsicElements
-  | ((props: Record<string, unknown>) => JSX.Element);
+  keyof SolidJSX.IntrinsicElements | ((props: Record<string, unknown>) => SolidJSX.Element);
 
 function resolveIntrinsicChild(child: unknown): unknown {
   if (Array.isArray(child)) return child.map(resolveIntrinsicChild);
-  if (typeof child === "function") return resolveIntrinsicChild(child());
+  if (typeof child === "function") return resolveIntrinsicChild((child as () => unknown)());
   if (typeof child === "string") return escape(child);
   return child;
 }
@@ -20,7 +20,7 @@ export function emailElement(
   type: EmailElementType,
   props: Record<string, unknown> | null,
   ...children: unknown[]
-): JSX.Element {
+): SolidJSX.Element {
   const resolvedChildren = children.length === 1 ? children[0] : children;
 
   if (typeof type === "function") {
@@ -30,15 +30,16 @@ export function emailElement(
     });
   }
 
-  return ssrElement(
-    type,
-    props,
-    resolveIntrinsicChild(resolvedChildren),
-    false,
-  ) as unknown as JSX.Element;
+  return ssrElement(type, props, resolveIntrinsicChild(resolvedChildren), false);
 }
 
-export function renderEmail(template: () => JSX.Element) {
+// eslint-disable-next-line @typescript-eslint/no-namespace -- Classic JSX factory types live on the factory namespace.
+export namespace emailElement.JSX {
+  export type Element = SolidJSX.Element;
+  export type IntrinsicElements = SolidJSX.IntrinsicElements;
+}
+
+export function renderEmail(template: () => SolidJSX.Element) {
   return `<!doctype html>${renderToString(template)}`;
 }
 

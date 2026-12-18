@@ -242,7 +242,7 @@ async function refreshFromDisk(force = false) {
     }
 
     const raw = await file.text();
-    const parsedJson = JSON.parse(raw);
+    const parsedJson: unknown = JSON.parse(raw);
 
     const persistedStore = v.safeParse(persistedStoreSchema, parsedJson);
     if (persistedStore.success) {

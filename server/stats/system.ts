@@ -108,7 +108,7 @@ function sample(): SystemStat {
 }
 
 let latest: SystemStat = sample();
-let history: SystemStat[] = [];
+const history: SystemStat[] = [];
 let version = 0;
 let started = false;
 

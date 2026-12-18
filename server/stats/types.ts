@@ -1,5 +1,5 @@
 export type StatModule<T> = {
-  start: (...args: any[]) => void;
+  start: () => void;
   getLatest: () => T;
   getHistory: () => T[];
   getVersion: () => number;

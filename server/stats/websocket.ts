@@ -20,7 +20,7 @@ function getPersistPath() {
 const activeViewerTabs = new Map<string, number>();
 let maxConcurrentUsers = 0;
 let sseStartedAt = Date.now();
-let history: WebSocketStat[] = [];
+const history: WebSocketStat[] = [];
 let version = 0;
 let started = false;
 let persistedDirty = false;

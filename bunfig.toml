@@ -1,7 +1,12 @@
-jsx = "react"
-
 [install]
 linker = "isolated"
 
 [run]
 noOrphans = true
+
+[fmt]
+printWidth = 100
+
+[lint]
+typeAware = true
+typeCheck = true

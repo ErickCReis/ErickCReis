@@ -74,7 +74,7 @@ function createEmptyNowPlaying(isConfigured: boolean): SpotifyNowPlaying {
 
 let tokenCache: SpotifyTokenCache | null = null;
 let latest: SpotifyNowPlaying = createEmptyNowPlaying(hasSpotifyCredentials());
-let history: SpotifyNowPlaying[] = [];
+const history: SpotifyNowPlaying[] = [];
 let version = 0;
 let started = false;
 

@@ -165,7 +165,7 @@ function buildSnapshot(nowMs: number, monitor: UptimeRobotMonitor): ServerInfoSt
 }
 
 let latest: ServerInfoStat = createEmptyStat();
-let history: ServerInfoStat[] = [];
+const history: ServerInfoStat[] = [];
 let statVersion = 0;
 let started = false;
 let hasSuccessfulFetch = false;

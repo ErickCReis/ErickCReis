@@ -23,14 +23,17 @@ describe("fetchMonitor", () => {
   it("retries transient HTTP failures", async () => {
     let calls = 0;
     const sleeps: number[] = [];
-    const fetchFn = async () => {
+    const fetchFn = () => {
       calls++;
-      if (calls < 3) return new Response("temporarily unavailable", { status: 503 });
-      return Response.json(monitorPayload());
+      if (calls < 3) {
+        return Promise.resolve(new Response("temporarily unavailable", { status: 503 }));
+      }
+      return Promise.resolve(Response.json(monitorPayload()));
     };
 
-    const monitor = await fetchMonitor(1_700_000_000_000, fetchFn, async (ms) => {
+    const monitor = await fetchMonitor(1_700_000_000_000, fetchFn, (ms) => {
       sleeps.push(ms);
+      return Promise.resolve();
     });
 
     expect(monitor.status).toBe(2);
@@ -40,12 +43,16 @@ describe("fetchMonitor", () => {
 
   it("does not retry permanent API errors", async () => {
     let calls = 0;
-    const fetchFn = async () => {
+    const fetchFn = () => {
       calls++;
-      return Response.json({ stat: "fail", error: { message: "invalid api key" } });
+      return Promise.resolve(
+        Response.json({ stat: "fail", error: { message: "invalid api key" } }),
+      );
     };
 
-    const error = await captureError(fetchMonitor(1_700_000_000_000, fetchFn, async () => {}));
+    const error = await captureError(
+      fetchMonitor(1_700_000_000_000, fetchFn, () => Promise.resolve()),
+    );
 
     expect(error).toBeInstanceOf(Error);
     expect((error as Error).message).toContain("invalid api key");
@@ -53,9 +60,11 @@ describe("fetchMonitor", () => {
   });
 
   it("includes the upstream response in HTTP errors", async () => {
-    const fetchFn = async () => new Response("upstream exploded", { status: 400 });
+    const fetchFn = () => Promise.resolve(new Response("upstream exploded", { status: 400 }));
 
-    const error = await captureError(fetchMonitor(1_700_000_000_000, fetchFn, async () => {}));
+    const error = await captureError(
+      fetchMonitor(1_700_000_000_000, fetchFn, () => Promise.resolve()),
+    );
 
     expect(error).toBeInstanceOf(Error);
     expect((error as Error).message).toBe("UptimeRobot request failed (400): upstream exploded");

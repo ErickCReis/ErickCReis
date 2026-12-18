@@ -6,8 +6,12 @@ const OUTFILE = "./myserver";
 const result = await Bun.build({
   entrypoints: [SERVER_ENTRY],
   target: "bun",
-  jsx: { runtime: "classic" },
-  compile: { outfile: OUTFILE },
+  compile: {
+    aot: true,
+    trim: true,
+    outfile: OUTFILE,
+    assets: ["./dist", "./server/db/migrations"],
+  },
   plugins: [aot(SERVER_ENTRY)],
 });
 

@@ -1,9 +1,95 @@
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { relative, resolve, sep } from "node:path";
 import { Elysia, file, redirect } from "elysia";
-import { loadDistAssetRoutes } from "./dist-assets.macro" with { type: "macro" };
 
-const distAssetRoutes = await loadDistAssetRoutes();
+type DistAsset = {
+  routePath: string;
+  filePath: string;
+  etag: string;
+};
 
-type DistAsset = (typeof distAssetRoutes)[number];
+function shouldRequireDist() {
+  return Bun.isStandaloneExecutable || Bun.env.NODE_ENV === "production";
+}
+
+function walkFiles(root: string): string[] {
+  const entries: string[] = [];
+
+  for (const entry of readdirSync(root).sort()) {
+    const entryPath = resolve(root, entry);
+    const stats = statSync(entryPath);
+
+    if (stats.isDirectory()) {
+      entries.push(...walkFiles(entryPath));
+      continue;
+    }
+
+    if (stats.isFile()) {
+      entries.push(entryPath);
+    }
+  }
+
+  return entries;
+}
+
+function toRouteCandidates(relativePath: string): string[] {
+  const routePath = `/${relativePath.split(sep).join("/")}`;
+  const routes = new Set<string>([routePath]);
+
+  if (routePath.endsWith("/index.html")) {
+    const nestedIndexPath = routePath.slice(0, -"/index.html".length) || "/";
+    routes.add(nestedIndexPath);
+
+    if (nestedIndexPath !== "/") {
+      routes.add(`${nestedIndexPath}/`);
+    }
+  } else if (routePath.endsWith(".html")) {
+    routes.add(routePath.slice(0, -".html".length) || "/");
+  }
+
+  return [...routes];
+}
+
+function createEtag(filePath: string) {
+  const hash = Bun.hash(readFileSync(filePath)).toString(16).padStart(16, "0");
+  return `W/"${hash}"`;
+}
+
+function loadDistAssetRoutes(): DistAsset[] {
+  const distRoot = resolve(import.meta.dir, "../dist");
+  if (!existsSync(distRoot)) {
+    if (!shouldRequireDist()) {
+      return [];
+    }
+
+    throw new Error(
+      `Missing dist assets at ${distRoot}. Run the client build before bundling the server (for example: "bun --bun astro build").`,
+    );
+  }
+
+  const routes = new Map<string, DistAsset>();
+
+  for (const filePath of walkFiles(distRoot)) {
+    const etag = createEtag(filePath);
+
+    for (const routePath of toRouteCandidates(relative(distRoot, filePath))) {
+      const existingRoute = routes.get(routePath);
+      if (existingRoute) {
+        throw new Error(
+          `Duplicate dist route "${routePath}" for "${filePath}". Existing route entry: ${JSON.stringify(existingRoute)}.`,
+        );
+      }
+
+      routes.set(routePath, {
+        routePath,
+        filePath,
+        etag,
+      });
+    }
+  }
+
+  return [...routes.values()].sort((left, right) => left.routePath.localeCompare(right.routePath));
+}
 
 function getCacheControl(asset: DistAsset) {
   if (asset.routePath.startsWith("/_astro/")) {
@@ -37,7 +123,7 @@ function matchesIfNoneMatch(ifNoneMatch: string | null, etag: string) {
 export function createDistAssetsSubrouter() {
   const router = new Elysia({ name: "dist-assets" });
 
-  for (const asset of distAssetRoutes) {
+  for (const asset of loadDistAssetRoutes()) {
     // "/blog/" duplicates "/blog"; send crawlers to the canonical form.
     if (asset.routePath.length > 1 && asset.routePath.endsWith("/")) {
       const target = asset.routePath.slice(0, -1);

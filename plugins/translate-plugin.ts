@@ -128,14 +128,16 @@ function normalizeLocaleCatalog(rawCatalog: unknown): TranslationCatalog {
   );
 }
 
-async function importModuleIfExists(filePath: string) {
+async function importModuleIfExists(filePath: string): Promise<unknown> {
   try {
     await access(filePath);
   } catch {
     return null;
   }
 
-  const module = await import(/* @vite-ignore */ pathToFileURL(filePath).href);
+  const module = (await import(/* @vite-ignore */ pathToFileURL(filePath).href)) as {
+    default?: unknown;
+  };
   return module.default ?? null;
 }
 

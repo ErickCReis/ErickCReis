@@ -66,13 +66,13 @@ function openBrowser(url: string) {
       stderr: "ignore",
     });
     browser.unref();
-  } catch {}
+  } catch {
+    // Browser launch is best-effort; the authorization URL is printed below.
+  }
 }
 
 function waitForAuthorizationCode(): Promise<string> {
   return new Promise((resolve, reject) => {
-    let timeout: ReturnType<typeof setTimeout>;
-
     const server = Bun.serve({
       hostname: "127.0.0.1",
       port,
@@ -124,7 +124,7 @@ function waitForAuthorizationCode(): Promise<string> {
       },
     });
 
-    timeout = setTimeout(
+    const timeout = setTimeout(
       () => {
         void server.stop();
         reject(new Error("Spotify authorization timed out after five minutes"));

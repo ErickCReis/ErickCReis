@@ -1,5 +1,5 @@
+/** @jsxRuntime classic */
 /** @jsx emailElement */
-/* oxlint-disable no-unused-vars, typescript/no-meaningless-void-operator -- emailElement is referenced by Bun's JSX transform. */
 
 import type { BlogReport } from "@server/blog/report";
 import {
@@ -10,8 +10,6 @@ import {
   emailElement,
   renderEmail,
 } from "@server/email/components";
-
-void emailElement;
 
 const reportDateFormatter = new Intl.DateTimeFormat("en", {
   timeZone: "UTC",

@@ -236,7 +236,7 @@ function parseRanges(text: string) {
   return new Set(
     text.split(",").flatMap((part) => {
       const [lo, hi = lo] = part.trim().replace("U+", "").split("-");
-      return range(parseInt(lo!, 16), parseInt(hi, 16)).map(toChar);
+      return range(parseInt(lo, 16), parseInt(hi, 16)).map(toChar);
     }),
   );
 }
@@ -246,9 +246,9 @@ function formatRanges(codePoints: Iterable<number>) {
   const out: string[] = [];
   const hex = (c: number) => c.toString(16).toUpperCase().padStart(4, "0");
   for (let i = 0; i < sorted.length; i++) {
-    const start = sorted[i]!;
-    while (sorted[i + 1] === sorted[i]! + 1) i++;
-    out.push(start === sorted[i] ? `U+${hex(start)}` : `U+${hex(start)}-${hex(sorted[i]!)}`);
+    const start = sorted[i];
+    while (sorted[i + 1] === sorted[i] + 1) i++;
+    out.push(start === sorted[i] ? `U+${hex(start)}` : `U+${hex(start)}-${hex(sorted[i])}`);
   }
   return out;
 }
@@ -441,12 +441,12 @@ function renameNameTable(name: Uint8Array, from: string, to: string) {
     const [platform, encoding, language, nameId, length, offset] = range(0, 5).map((k) =>
       view.getUint16(r + 2 * k),
     );
-    const bytes = name.subarray(storage + offset!, storage + offset! + length!);
-    let text = isUtf16(platform!)
+    const bytes = name.subarray(storage + offset, storage + offset + length);
+    let text = isUtf16(platform)
       ? new TextDecoder("utf-16be").decode(bytes)
       : String.fromCharCode(...bytes);
     text = text.replaceAll(from, to).replaceAll(from.replaceAll(" ", ""), to.replaceAll(" ", ""));
-    const encoded = isUtf16(platform!)
+    const encoded = isUtf16(platform)
       ? new Uint8Array(
           range(0, text.length - 1).flatMap((i) => [
             text.charCodeAt(i) >> 8,
@@ -454,7 +454,7 @@ function renameNameTable(name: Uint8Array, from: string, to: string) {
           ]),
         )
       : new Uint8Array(range(0, text.length - 1).map((i) => text.charCodeAt(i)));
-    return { header: [platform!, encoding!, language!, nameId!], encoded };
+    return { header: [platform, encoding, language, nameId], encoded };
   });
   const header = 6 + 12 * count;
   const out = new Uint8Array(header + records.reduce((n, r) => n + r.encoded.length, 0));
@@ -488,7 +488,7 @@ type HbSubset = Record<string, (...args: number[]) => number> & { memory: WebAss
 const wasmPath = Bun.resolveSync("harfbuzzjs/dist/harfbuzz-subset.wasm", import.meta.dir);
 const { instance } = await WebAssembly.instantiate(await Bun.file(wasmPath).arrayBuffer());
 const hbs = instance.exports as unknown as HbSubset;
-hbs._initialize!();
+hbs._initialize();
 
 const hbTag = (tag: string) =>
   Array.from(tag).reduce((n, c) => (n << 8) | c.charCodeAt(0), 0) >>> 0;
@@ -500,28 +500,28 @@ function hbSubset(
   face: Face,
   keepHinting: boolean,
 ) {
-  const fontPtr = hbs.malloc!(font.length);
+  const fontPtr = hbs.malloc(font.length);
   new Uint8Array(hbs.memory.buffer).set(font, fontPtr);
-  const blob = hbs.hb_blob_create!(fontPtr, font.length, 2 /* writable */, 0, 0);
-  const hbFace = hbs.hb_face_create!(blob, 0);
-  hbs.hb_blob_destroy!(blob);
-  const input = hbs.hb_subset_input_create_or_fail!();
+  const blob = hbs.hb_blob_create(fontPtr, font.length, 2 /* writable */, 0, 0);
+  const hbFace = hbs.hb_face_create(blob, 0);
+  hbs.hb_blob_destroy(blob);
+  const input = hbs.hb_subset_input_create_or_fail();
   const fill = (set: number, values: number[], clear = false) => {
-    if (clear) hbs.hb_set_clear!(set);
-    for (const value of values) hbs.hb_set_add!(set, value);
+    if (clear) hbs.hb_set_clear(set);
+    for (const value of values) hbs.hb_set_add(set, value);
   };
   fill(
-    hbs.hb_subset_input_unicode_set!(input),
+    hbs.hb_subset_input_unicode_set(input),
     [...chars].map((c) => c.codePointAt(0)!),
   );
   fill(
-    hbs.hb_subset_input_set!(input, HB_SUBSET_SETS_LAYOUT_FEATURE_TAG),
+    hbs.hb_subset_input_set(input, HB_SUBSET_SETS_LAYOUT_FEATURE_TAG),
     family.features.map(hbTag),
     true,
   );
-  fill(hbs.hb_subset_input_set!(input, HB_SUBSET_SETS_NAME_ID), KEEP_NAME_IDS);
+  fill(hbs.hb_subset_input_set(input, HB_SUBSET_SETS_NAME_ID), KEEP_NAME_IDS);
   fill(
-    hbs.hb_subset_input_set!(input, HB_SUBSET_SETS_DROP_TABLE_TAG),
+    hbs.hb_subset_input_set(input, HB_SUBSET_SETS_DROP_TABLE_TAG),
     ["DSIG", "meta", "STAT"].map(hbTag),
   );
   // Each flag keeps rendering identical to the original font:
@@ -533,29 +533,29 @@ function hbSubset(
   // - optimized IUP deltas: otherwise fixing an axis rounds the interpolated
   //   deltas and moves points by up to half a unit.
   let flags =
-    hbs.hb_subset_input_get_flags!(input) |
+    hbs.hb_subset_input_get_flags(input) |
     HB_SUBSET_FLAGS_GLYPH_NAMES |
     HB_SUBSET_FLAGS_NOTDEF_OUTLINE |
     HB_SUBSET_FLAGS_OPTIMIZE_IUP_DELTAS;
   if (!keepHinting) flags |= HB_SUBSET_FLAGS_NO_HINTING;
-  hbs.hb_subset_input_set_flags!(input, flags);
+  hbs.hb_subset_input_set_flags(input, flags);
   for (const [tag, value] of Object.entries(face.pin ?? {})) {
-    if (!hbs.hb_subset_input_pin_axis_location!(input, hbFace, hbTag(tag), value))
+    if (!hbs.hb_subset_input_pin_axis_location(input, hbFace, hbTag(tag), value))
       throw new Error(`Cannot pin ${tag}`);
   }
-  const result = hbs.hb_subset_or_fail!(hbFace, input);
-  hbs.hb_subset_input_destroy!(input);
+  const result = hbs.hb_subset_or_fail(hbFace, input);
+  hbs.hb_subset_input_destroy(input);
   if (!result) throw new Error(`hb-subset failed for ${face.path}`);
-  const resultBlob = hbs.hb_face_reference_blob!(result);
-  const offset = hbs.hb_blob_get_data!(resultBlob, 0);
+  const resultBlob = hbs.hb_face_reference_blob(result);
+  const offset = hbs.hb_blob_get_data(resultBlob, 0);
   const subset = new Uint8Array(hbs.memory.buffer).slice(
     offset,
-    offset + hbs.hb_blob_get_length!(resultBlob),
+    offset + hbs.hb_blob_get_length(resultBlob),
   );
-  hbs.hb_blob_destroy!(resultBlob);
-  hbs.hb_face_destroy!(result);
-  hbs.hb_face_destroy!(hbFace);
-  hbs.free!(fontPtr);
+  hbs.hb_blob_destroy(resultBlob);
+  hbs.hb_face_destroy(result);
+  hbs.hb_face_destroy(hbFace);
+  hbs.free(fontPtr);
   return subset;
 }
 

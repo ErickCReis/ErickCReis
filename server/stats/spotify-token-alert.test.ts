@@ -11,9 +11,9 @@ describe("Spotify token alert", () => {
     let deliveries = 0;
     const alert = createSpotifyTokenAlert({
       isEmailConfigured: () => true,
-      sendEmail: async () => {
+      sendEmail: () => {
         deliveries++;
-        return true;
+        return Promise.resolve(true);
       },
     });
 
@@ -30,7 +30,7 @@ describe("Spotify token alert", () => {
     let attempts = 0;
     const alert = createSpotifyTokenAlert({
       isEmailConfigured: () => true,
-      sendEmail: async () => ++attempts > 1,
+      sendEmail: () => Promise.resolve(++attempts > 1),
     });
 
     expect(await alert.notify(failure)).toBe(false);

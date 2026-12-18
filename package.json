@@ -10,7 +10,7 @@
     "fonts:subset": "bun scripts/subset-fonts.ts",
     "db:generate": "drizzle-kit generate",
     "test": "bun test --parallel",
-    "lint": "oxlint --fix --type-aware && oxfmt && tsgo --noEmit && astro check",
+    "lint": "bun lint --no-script --fix && bun fmt && astro check",
     "build": "bun --bun astro build && NODE_ENV=production bun scripts/build-server.ts",
     "start": "NODE_ENV=production bun server/index.ts"
   },
@@ -47,16 +47,15 @@
     "@astrojs/check": "0.9.12",
     "@tailwindcss/vite": "^4.3.5",
     "@types/bun": "^1.4.5",
-    "@typescript/native-preview": "7.0.0-dev.20260707.2",
     "drizzle-kit": "1.0.0-rc.6",
     "harfbuzzjs": "1.6.4",
     "isomorphic-mermaid": "^0.1.1",
-    "oxfmt": "^0.82.0",
-    "oxlint": "^1.97.0",
-    "oxlint-tsgolint": "^7.0.2009",
     "tailwindcss": "^4.3.5",
     "typescript": "^6.0.3",
     "vite": "8.4.2",
     "wawoff2": "2.0.1"
+  },
+  "overrides": {
+    "bun-types": "^1.5.0"
   }
 }

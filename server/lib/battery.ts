@@ -23,7 +23,7 @@ function normalizeBatteryStatus(raw: string | null): BatteryStatus {
 }
 
 function readBatteryInfo(): BatteryInfo {
-  let entries: string[] = [];
+  let entries: string[];
   try {
     entries = readdirSync(BATTERY_SUPPLY_ROOT);
   } catch {

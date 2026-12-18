@@ -1,4 +1,4 @@
-FROM oven/bun:1.4 AS build
+FROM oven/bun:1.5 AS build
 
 WORKDIR /app
 
@@ -13,9 +13,7 @@ FROM debian:bookworm-slim AS runtime
 
 WORKDIR /app
 
-COPY --from=build /app/dist ./dist
 COPY --from=build /app/myserver ./myserver
-COPY --from=build /app/server/db/migrations ./server/db/migrations
 
 ENV NODE_ENV=production
 EXPOSE 3000

@@ -1,11 +1,11 @@
 import { Database } from "bun:sqlite";
-import { join } from "node:path";
+import { resolve } from "node:path";
 import { drizzle } from "drizzle-orm/bun-sqlite";
 import { migrate } from "drizzle-orm/bun-sqlite/migrator";
 import { getDataPath } from "@server/data-dir";
 
 const DEFAULT_DB_FILENAME = "server.sqlite";
-const DEFAULT_MIGRATIONS_FOLDER = join(process.cwd(), "server", "db", "migrations");
+const DEFAULT_MIGRATIONS_FOLDER = resolve(import.meta.dir, "migrations");
 
 export type CreateServerDatabaseOptions = {
   client?: Database;

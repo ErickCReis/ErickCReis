@@ -177,7 +177,7 @@ async function saveCache(stats: GitHubCommitStats): Promise<void> {
 }
 
 let latest: GitHubCommitStats = createEmptyStats(getGitHubUsername());
-let history: GitHubCommitStats[] = [];
+const history: GitHubCommitStats[] = [];
 let version = 0;
 let started = false;
 
@@ -255,39 +255,30 @@ async function refreshGitHubCommitStats() {
   }
 }
 
+async function startPolling() {
+  const tick = async () => {
+    if (!started) return;
+    const nextIntervalMs = await refreshGitHubCommitStats();
+    if (!started) return;
+    setTimeout(() => void tick(), nextIntervalMs);
+  };
+
+  const cached = await loadCache();
+  if (cached && Date.now() - cached.fetchedAt < GITHUB_POLL_INTERVAL_MS) {
+    console.log("[github] Using cached data from disk");
+    markDirty(cached);
+    setTimeout(() => void tick(), GITHUB_POLL_INTERVAL_MS - (Date.now() - cached.fetchedAt));
+    return;
+  }
+
+  void tick();
+}
+
 export const githubStat: StatModule<GitHubCommitStats> = {
-  async start() {
+  start() {
     if (started) return;
     started = true;
-
-    const cached = await loadCache();
-    if (cached && Date.now() - cached.fetchedAt < GITHUB_POLL_INTERVAL_MS) {
-      console.log("[github] Using cached data from disk");
-      markDirty(cached);
-
-      setTimeout(
-        () => {
-          const tick = async () => {
-            if (!started) return;
-            const nextIntervalMs = await refreshGitHubCommitStats();
-            if (!started) return;
-            setTimeout(() => void tick(), nextIntervalMs);
-          };
-          void tick();
-        },
-        GITHUB_POLL_INTERVAL_MS - (Date.now() - cached.fetchedAt),
-      );
-      return;
-    }
-
-    const tick = async () => {
-      if (!started) return;
-      const nextIntervalMs = await refreshGitHubCommitStats();
-      if (!started) return;
-      setTimeout(() => void tick(), nextIntervalMs);
-    };
-
-    void tick();
+    void startPolling();
   },
   getLatest() {
     return {
