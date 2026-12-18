@@ -1,5 +1,5 @@
 import { t } from "virtual:translate";
-import { createMemo, For } from "solid-js";
+import { createMemo, For, Show } from "solid-js";
 import {
   PanelTrigger,
   PanelContent,
@@ -60,16 +60,18 @@ export function TokenUsagePanel() {
         <PanelChart>
           <BarChart bars={bars()} color={PRIMARY_COLOR} showLabels={false} />
         </PanelChart>
-        <div class="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1">
-          <For each={legend()}>
-            {(item) => (
-              <span class="flex items-center gap-1 font-mono text-xxs tracking-wide text-slate-300/70 uppercase">
-                <span class="size-1.5 rounded-full" style={`background-color:${item.color};`} />
-                {item.label}
-              </span>
-            )}
-          </For>
-        </div>
+        <Show when={legend().length > 0}>
+          <div class="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1">
+            <For each={legend()}>
+              {(item) => (
+                <span class="flex items-center gap-1 font-mono text-xxs tracking-wide text-slate-300/70 uppercase">
+                  <span class="size-1.5 rounded-full" style={`background-color:${item.color};`} />
+                  {item.label}
+                </span>
+              )}
+            </For>
+          </div>
+        </Show>
         <PanelFooter
           details={[
             { label: t("30d total"), value: formatTokenCount(totalTokens30d()) },

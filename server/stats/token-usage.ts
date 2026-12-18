@@ -105,10 +105,15 @@ function normalizeSourcePayload(payload: TokenUsageSyncPayload): InternalSourceS
   };
 }
 
-function getProviderIds(store: InternalStore) {
-  return Array.from(new Set(store.sources.map((source) => source.providerId))).sort((a, b) =>
-    a.localeCompare(b),
-  );
+// Provider ids with at least one token inside the window, sorted.
+function getActiveProviderIds(windowedDaily: { byProvider: Map<string, number> }[]) {
+  const active = new Set<string>();
+  for (const entry of windowedDaily) {
+    for (const [providerId, total] of entry.byProvider) {
+      if (total > 0) active.add(providerId);
+    }
+  }
+  return Array.from(active).sort((a, b) => a.localeCompare(b));
 }
 
 // Per window date, the total tokens broken down by provider id.
@@ -146,8 +151,8 @@ function getLatestGeneratedAt(store: InternalStore) {
 
 function buildSnapshot(store: InternalStore): TokenUsageSnapshot {
   const generatedAt = getLatestGeneratedAt(store);
-  const providers = generatedAt === null ? [] : getProviderIds(store);
   const windowedDaily = generatedAt === null ? [] : buildWindowedDailyByProvider(store);
+  const providers = getActiveProviderIds(windowedDaily);
   const isStale = generatedAt === null || Date.now() - generatedAt > getStaleAfterMs();
   const dailySummaries: TokenUsageDailySummary[] = windowedDaily.map((entry) => {
     const byProvider = providers.map((providerId) => entry.byProvider.get(providerId) ?? 0);

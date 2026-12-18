@@ -123,6 +123,25 @@ describe("tokenUsageStat", () => {
     expect(today?.byProvider).toEqual([500, 200]);
   });
 
+  it("omits providers without tokens in the window", async () => {
+    setSystemTime(new Date("2026-04-25T15:00:00.000Z"));
+
+    await tokenUsageStats.persistTokenUsageSyncPayload(
+      payload("codex-laptop", Date.now() - 2_000, [day("2026-04-25", 200)]),
+    );
+    await tokenUsageStats.persistTokenUsageSyncPayload(
+      payload("antigravity-laptop", Date.now() - 1_000, [day("2026-04-25", 0)]),
+    );
+    await tokenUsageStats.persistTokenUsageSyncPayload(
+      payload("pi-laptop", Date.now(), [day("2026-03-01", 900)]),
+    );
+
+    const snapshot = tokenUsageStats.tokenUsageStat.getLatest();
+
+    expect(snapshot.providers).toEqual(["codex"]);
+    expect(snapshot.daily.at(-1)?.byProvider).toEqual([200]);
+  });
+
   it("replaces an existing source instead of double-counting it", async () => {
     setSystemTime(new Date("2026-04-25T15:00:00.000Z"));
 

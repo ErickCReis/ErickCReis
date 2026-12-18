@@ -1,6 +1,7 @@
 import { getLocale, resolveLocale } from "virtual:translate";
 
 const PROVIDER_META: Record<string, { label: string; color: string }> = {
+  antigravity: { label: "Antigravity", color: "#4285f4" },
   claude: { label: "Claude", color: "#cc785c" },
   codex: { label: "Codex", color: "#10a37f" },
   pi: { label: "Pi", color: "#a78bfa" },

@@ -39,7 +39,7 @@ export const tokenUsageSnapshotSchema = v.object({
   isStale: v.boolean(),
   todayTokens: nonNegativeNumber,
   totalTokens30d: nonNegativeNumber,
-  // Provider ids present across all sources, sorted; indexes into daily byProvider.
+  // Provider ids with tokens in the window, sorted; indexes into daily byProvider.
   providers: v.array(tokenUsageProviderIdSchema),
   daily: v.array(tokenUsageDailySummarySchema),
 });

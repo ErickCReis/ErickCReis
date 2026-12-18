@@ -32,15 +32,14 @@ type TokenUsageDelta = {
 
 type ProviderConfig<Id extends string = string> = {
   providerId: Id;
-  home: string;
-  sessionsDir: string;
+  sessionsDirs: string[];
   sourceId: string;
 };
 
 type ProviderDefinition<Id extends string = string> = {
   id: Id;
   defaultHome: string;
-  getDefaultSessionsDir: (home: string) => string;
+  getDefaultSessionsDirs: (home: string) => Promise<string[]> | string[];
   loadDailyUsage: (
     config: ProviderConfig<Id>,
     since: string,
@@ -217,18 +216,47 @@ function addDeltaToDay(day: TokenUsageDay, delta: TokenUsageDelta) {
   day.totalTokens += delta.totalTokens;
 }
 
-async function listJsonlFiles(rootDir: string) {
-  const entries = await readdir(rootDir, { recursive: true });
-  const files: string[] = [];
+async function listJsonlFilesInDirs(rootDirs: string[]) {
+  const results: { rootDir: string; filePath: string }[] = [];
 
-  for (const entry of entries) {
-    if (typeof entry === "string" && entry.endsWith(".jsonl")) {
-      files.push(path.join(rootDir, entry));
+  for (const rootDir of rootDirs) {
+    const dirStat = await stat(rootDir).catch(() => null);
+    if (dirStat == null || !dirStat.isDirectory()) continue;
+
+    const entries = await readdir(rootDir, { recursive: true });
+    const files: string[] = [];
+    for (const entry of entries) {
+      if (typeof entry === "string" && entry.endsWith(".jsonl")) {
+        files.push(path.join(rootDir, entry));
+      }
+    }
+    files.sort();
+
+    for (const filePath of files) {
+      results.push({ rootDir, filePath });
     }
   }
 
-  files.sort();
-  return files;
+  return results;
+}
+
+async function* readJsonlRecords(filePath: string) {
+  const fileContents = await Bun.file(filePath).text();
+
+  for (const line of fileContents.split(/\r?\n/)) {
+    const trimmedLine = line.trim();
+    if (trimmedLine === "") continue;
+
+    let parsedEntry: unknown;
+    try {
+      parsedEntry = JSON.parse(trimmedLine);
+    } catch {
+      continue;
+    }
+
+    const entryRecord = asRecord(parsedEntry);
+    if (entryRecord != null) yield entryRecord;
+  }
 }
 
 function dateKeyFromTimestamp(timestamp: string | number, formatter: Intl.DateTimeFormat) {
@@ -237,17 +265,16 @@ function dateKeyFromTimestamp(timestamp: string | number, formatter: Intl.DateTi
   return formatter.format(parsedDate);
 }
 
+function asTimestamp(value: unknown) {
+  return typeof value === "string" || typeof value === "number" ? value : null;
+}
+
 function getEntryTimestamp(entryRecord: Record<string, unknown>) {
-  if (typeof entryRecord.timestamp === "string" || typeof entryRecord.timestamp === "number") {
-    return entryRecord.timestamp;
-  }
-
-  const message = asRecord(entryRecord.message);
-  if (typeof message?.timestamp === "string" || typeof message?.timestamp === "number") {
-    return message.timestamp;
-  }
-
-  return null;
+  return (
+    asTimestamp(entryRecord.timestamp) ??
+    asTimestamp(entryRecord.created_at) ??
+    asTimestamp(asRecord(entryRecord.message)?.timestamp)
+  );
 }
 
 function getDateFormatter() {
@@ -282,37 +309,20 @@ async function loadDailyUsageFromCodexSessions(
   since: string,
   until: string,
 ) {
-  const sessionsDirStat = await stat(config.sessionsDir).catch(() => null);
-  if (sessionsDirStat == null || !sessionsDirStat.isDirectory()) {
-    return new Map<string, TokenUsageDay>();
-  }
-
-  const files = await listJsonlFiles(config.sessionsDir);
+  const files = await listJsonlFilesInDirs(config.sessionsDirs);
   const dailyUsage = new Map<string, TokenUsageDay>();
   const dateFormatter = getDateFormatter();
 
-  for (const filePath of files) {
-    const relativePath = path.relative(config.sessionsDir, filePath);
+  for (const { rootDir, filePath } of files) {
+    const relativePath = path.relative(rootDir, filePath);
     const sessionDate = parseDateFromCodexSessionPath(relativePath);
     if (sessionDate != null && !isWithinDateRange(sessionDate, since, until)) continue;
 
-    const fileContents = await Bun.file(filePath).text();
     let previousTotals: RawUsage | null = null;
     let previousLastUsageFingerprint: string | null = null;
 
-    for (const line of fileContents.split(/\r?\n/)) {
-      const trimmedLine = line.trim();
-      if (trimmedLine === "") continue;
-
-      let parsedEntry: unknown;
-      try {
-        parsedEntry = JSON.parse(trimmedLine);
-      } catch {
-        continue;
-      }
-
-      const entryRecord = asRecord(parsedEntry);
-      if (entryRecord == null || entryRecord.type !== "event_msg") continue;
+    for await (const entryRecord of readJsonlRecords(filePath)) {
+      if (entryRecord.type !== "event_msg") continue;
 
       const timestamp = getEntryTimestamp(entryRecord);
       if (timestamp == null) continue;
@@ -347,35 +357,17 @@ async function loadDailyUsageFromCodexSessions(
 }
 
 async function loadDailyUsageFromPiSessions(config: ProviderConfig, since: string, until: string) {
-  const sessionsDirStat = await stat(config.sessionsDir).catch(() => null);
-  if (sessionsDirStat == null || !sessionsDirStat.isDirectory()) {
-    return new Map<string, TokenUsageDay>();
-  }
-
-  const files = await listJsonlFiles(config.sessionsDir);
+  const files = await listJsonlFilesInDirs(config.sessionsDirs);
   const dailyUsage = new Map<string, TokenUsageDay>();
   const dateFormatter = getDateFormatter();
 
-  for (const filePath of files) {
-    const relativePath = path.relative(config.sessionsDir, filePath);
+  for (const { rootDir, filePath } of files) {
+    const relativePath = path.relative(rootDir, filePath);
     const sessionDate = parseDateFromIsoSessionFilename(relativePath);
     if (sessionDate != null && sessionDate < since) continue;
 
-    const fileContents = await Bun.file(filePath).text();
-
-    for (const line of fileContents.split(/\r?\n/)) {
-      const trimmedLine = line.trim();
-      if (trimmedLine === "") continue;
-
-      let parsedEntry: unknown;
-      try {
-        parsedEntry = JSON.parse(trimmedLine);
-      } catch {
-        continue;
-      }
-
-      const entryRecord = asRecord(parsedEntry);
-      if (entryRecord == null || entryRecord.type !== "message") continue;
+    for await (const entryRecord of readJsonlRecords(filePath)) {
+      if (entryRecord.type !== "message") continue;
 
       const message = asRecord(entryRecord.message);
       if (message?.role !== "assistant") continue;
@@ -421,32 +413,14 @@ async function loadDailyUsageFromClaudeSessions(
   since: string,
   until: string,
 ) {
-  const sessionsDirStat = await stat(config.sessionsDir).catch(() => null);
-  if (sessionsDirStat == null || !sessionsDirStat.isDirectory()) {
-    return new Map<string, TokenUsageDay>();
-  }
-
-  const files = await listJsonlFiles(config.sessionsDir);
+  const files = await listJsonlFilesInDirs(config.sessionsDirs);
   const dailyUsage = new Map<string, TokenUsageDay>();
   const dateFormatter = getDateFormatter();
   const seenMessageIds = new Set<string>();
 
-  for (const filePath of files) {
-    const fileContents = await Bun.file(filePath).text();
-
-    for (const line of fileContents.split(/\r?\n/)) {
-      const trimmedLine = line.trim();
-      if (trimmedLine === "") continue;
-
-      let parsedEntry: unknown;
-      try {
-        parsedEntry = JSON.parse(trimmedLine);
-      } catch {
-        continue;
-      }
-
-      const entryRecord = asRecord(parsedEntry);
-      if (entryRecord == null || entryRecord.type !== "assistant") continue;
+  for (const { filePath } of files) {
+    for await (const entryRecord of readJsonlRecords(filePath)) {
+      if (entryRecord.type !== "assistant") continue;
 
       const message = asRecord(entryRecord.message);
       if (message?.role !== "assistant") continue;
@@ -470,24 +444,102 @@ async function loadDailyUsageFromClaudeSessions(
   return dailyUsage;
 }
 
+function normalizeAntigravityUsage(record: Record<string, unknown>): RawUsage | null {
+  if (
+    record.input_tokens == null &&
+    record.cache_read_tokens == null &&
+    record.output_tokens == null
+  ) {
+    return null;
+  }
+
+  // Like Claude, Antigravity's `input_tokens` excludes cache reads; fold them
+  // into inclusive input so all providers report comparable totals.
+  const uncachedInput = ensureNumber(record.input_tokens);
+  const cacheRead = ensureNumber(record.cache_read_tokens);
+  const output = ensureNumber(record.output_tokens);
+  const inputTokens = uncachedInput + cacheRead;
+
+  return {
+    input_tokens: inputTokens,
+    cached_input_tokens: cacheRead,
+    output_tokens: output,
+    reasoning_output_tokens: 0,
+    total_tokens: inputTokens + output,
+  };
+}
+
+// Antigravity writes a compact JSONL transcript per conversation at
+// `<brainDir>/<conversationId>/.system_generated/logs/transcript.jsonl`.
+async function loadDailyUsageFromAntigravitySessions(
+  config: ProviderConfig,
+  since: string,
+  until: string,
+) {
+  const dailyUsage = new Map<string, TokenUsageDay>();
+  const dateFormatter = getDateFormatter();
+
+  for (const brainDir of config.sessionsDirs) {
+    const entries = await readdir(brainDir).catch(() => [] as string[]);
+
+    for (const entry of entries) {
+      const filePath = path.join(brainDir, entry, ".system_generated", "logs", "transcript.jsonl");
+      const fileStat = await stat(filePath).catch(() => null);
+      if (fileStat == null || !fileStat.isFile()) continue;
+
+      const modifiedDate = dateKeyFromTimestamp(fileStat.mtimeMs, dateFormatter);
+      if (modifiedDate != null && modifiedDate < since) continue;
+
+      for await (const entryRecord of readJsonlRecords(filePath)) {
+        const usage = normalizeAntigravityUsage(entryRecord);
+        const timestamp = getEntryTimestamp(entryRecord);
+        if (usage == null || timestamp == null) continue;
+
+        addUsageToDailyMap(dailyUsage, toDelta(usage), timestamp, since, until, dateFormatter);
+      }
+    }
+  }
+
+  return dailyUsage;
+}
+
+// T3 Code runs Antigravity with a separate data dir per account.
+async function getT3AntigravityBrainDirs() {
+  const root = path.join(os.homedir(), ".t3", "userdata", "providers", "antigravity");
+  const entries = await readdir(root, { withFileTypes: true }).catch(() => []);
+  return entries
+    .filter((entry) => entry.isDirectory())
+    .map((entry) => path.join(root, entry.name, "antigravity-acp", "brain"));
+}
+
 const providers = {
   pi: {
     id: "pi",
     defaultHome: path.join(os.homedir(), ".pi", "agent"),
-    getDefaultSessionsDir: (home) => path.join(home, DEFAULT_SESSIONS_SUBDIR),
+    getDefaultSessionsDirs: (home) => [path.join(home, DEFAULT_SESSIONS_SUBDIR)],
     loadDailyUsage: loadDailyUsageFromPiSessions,
   },
   codex: {
     id: "codex",
     defaultHome: path.join(os.homedir(), ".codex"),
-    getDefaultSessionsDir: (home) => path.join(home, DEFAULT_SESSIONS_SUBDIR),
+    getDefaultSessionsDirs: (home) => [path.join(home, DEFAULT_SESSIONS_SUBDIR)],
     loadDailyUsage: loadDailyUsageFromCodexSessions,
   },
   claude: {
     id: "claude",
     defaultHome: path.join(os.homedir(), ".claude"),
-    getDefaultSessionsDir: (home) => path.join(home, "projects"),
+    getDefaultSessionsDirs: (home) => [path.join(home, "projects")],
     loadDailyUsage: loadDailyUsageFromClaudeSessions,
+  },
+  antigravity: {
+    id: "antigravity",
+    defaultHome: path.join(os.homedir(), ".gemini"),
+    getDefaultSessionsDirs: async (home) => [
+      path.join(home, "antigravity-cli", "brain"),
+      path.join(home, "antigravity", "brain"),
+      ...(await getT3AntigravityBrainDirs()),
+    ],
+    loadDailyUsage: loadDailyUsageFromAntigravitySessions,
   },
 } satisfies Record<string, ProviderDefinition>;
 
@@ -576,20 +628,27 @@ function resolveSourceId(providerId: ProviderId, selectedProviderCount: number) 
   return `${providerId}-${getMachineFingerprint()}`;
 }
 
-function buildProviderConfig(
+async function buildProviderConfig(
   providerId: ProviderId,
   selectedProviderCount: number,
-): ProviderConfig<ProviderId> {
+): Promise<ProviderConfig<ProviderId>> {
   const provider = providers[providerId];
   const home = expandHomePath(env(providerEnvName(providerId, "HOME")) ?? provider.defaultHome);
-  const sessionsDir = expandHomePath(
-    env(providerEnvName(providerId, "SESSIONS_DIR")) ?? provider.getDefaultSessionsDir(home),
-  );
+  // SESSIONS_DIR accepts several directories separated by the platform path
+  // delimiter (`:` on macOS and Linux).
+  const sessionsDirOverride = env(providerEnvName(providerId, "SESSIONS_DIR"));
+  const rawSessionsDirs =
+    sessionsDirOverride != null
+      ? sessionsDirOverride.split(path.delimiter)
+      : await provider.getDefaultSessionsDirs(home);
+  const sessionsDirs = rawSessionsDirs
+    .map((dir) => dir.trim())
+    .filter((dir) => dir !== "")
+    .map(expandHomePath);
 
   return {
     providerId,
-    home,
-    sessionsDir,
+    sessionsDirs: [...new Set(sessionsDirs)],
     sourceId: resolveSourceId(providerId, selectedProviderCount),
   };
 }
@@ -631,8 +690,10 @@ async function main() {
   );
   const { since, until } = getDateRange(windowDays);
   const selectedProviders = parseProviderSelection();
-  const configs = selectedProviders.map((providerId) =>
-    buildProviderConfig(providerId, selectedProviders.length),
+  const configs = await Promise.all(
+    selectedProviders.map((providerId) =>
+      buildProviderConfig(providerId, selectedProviders.length),
+    ),
   );
 
   for (const config of configs) {
