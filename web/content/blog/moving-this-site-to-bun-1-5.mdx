@@ -1,0 +1,97 @@
+---
+title: "Moving this site to Bun 1.5"
+description: How Bun 1.5 turned this site's Docker runtime into one AOT-compiled binary and replaced four dev dependencies with built-in tools.
+date: "2026-12-18"
+tags: [bun, deployment, tooling]
+---
+
+In [my earlier post on serving Astro from Bun](/blog/shipping-astro-from-a-bun-server), the release was three separate artifacts: an 87 MB compiled binary, `dist/`, and `server/db/migrations/`. A Bun macro walked `dist/` during the build so the binary knew which static routes existed without scanning the filesystem at startup.
+
+[Bun 1.5](https://bun.sh/blog/bun-v1.5) shipped an ahead-of-time compiler (`bun compile`), runtime trimming, embedded asset directories, and built-in linting, formatting, and type checking. Upgrading this site let me delete code and dependencies instead of adding new ones.
+
+## One binary, nothing next to it
+
+Switching `scripts/build-server.ts` to AOT compilation hit one immediate constraint: `bun compile` does not support macros, so `server/dist-assets.macro.ts` failed the build.
+
+Turns out the macro was solving a problem `compile.assets` already removes. With `aot: true`, embedded directories keep their disk layout relative to `import.meta.dir` and work through `node:fs` and `Bun.file()`:
+
+```ts
+const result = await Bun.build({
+  entrypoints: [SERVER_ENTRY],
+  target: "bun",
+  compile: {
+    aot: true,
+    trim: true,
+    outfile: OUTFILE,
+    assets: ["./dist", "./server/db/migrations"],
+  },
+  plugins: [aot(SERVER_ENTRY)],
+});
+```
+
+That let me merge `dist-assets.macro.ts` back into `server/dist-assets.ts` and point `server/db/client.ts` at `resolve(import.meta.dir, "migrations")` instead of `process.cwd()`. The same code now runs in development, under `bun test`, and inside the standalone executable.
+
+The runtime stage of `Dockerfile` dropped two `COPY` lines and now ships a single file:
+
+```dockerfile
+FROM debian:bookworm-slim AS runtime
+
+WORKDIR /app
+
+COPY --from=build /app/myserver ./myserver
+
+ENV NODE_ENV=production
+EXPOSE 3000
+
+CMD ["./myserver"]
+```
+
+Without trimming, a Bun 1.5 executable grows to around 133 MB because the runtime itself now embeds the linter, formatter, type checker, and compiler. With `aot: true` and `trim: true`, Bun strips the CLI and every unused runtime API, bringing `myserver` down to **70 MB** even with all 8 MB of `dist/` and the Drizzle migrations embedded inside it. Before, the binary alone was 87 MB plus 8 MB of files beside it.
+
+## Four dev dependencies gone
+
+The project's `lint` script used to chain four tools:
+
+```json
+"lint": "oxlint --fix --type-aware && oxfmt && tsgo --noEmit && astro check"
+```
+
+With `[fmt]` and `[lint]` configured in `bunfig.toml`, Bun runs linting, type-aware rules, and TypeScript 7.1 type checking in a single pass:
+
+```toml
+[fmt]
+printWidth = 100
+
+[lint]
+typeAware = true
+typeCheck = true
+```
+
+```json
+"lint": "bun lint --no-script --fix && bun fmt && astro check"
+```
+
+That removed `oxlint`, `oxlint-tsgolint`, `oxfmt`, and `@typescript/native-preview` from `devDependencies`. `typescript` stays on `6.0.3` because `@astrojs/check` still depends on it.
+
+| Check                 | Before (`oxlint` / `oxfmt` / `tsgo`) | After (`bun lint` / `bun fmt`) |
+| --------------------- | -----------------------------------: | -----------------------------: |
+| Lint + type check     |                      561 ms + `tsgo` |                         203 ms |
+| Format (178 files)    |                               499 ms |                           5 ms |
+| Test suite (71 tests) |                               161 ms |                93 ms (`--aot`) |
+
+Setting `printWidth = 100` matched `oxfmt`'s existing formatting across all 178 files with zero diffs. Turning on `bun lint`'s type-aware rules also caught a real bug: `githubStat.start()` was an `async` method assigned to a `void` interface callback, leaving its promise unhandled if startup failed.
+
+## Smaller cleanups along the way
+
+Bun 1.5 changed JSX option precedence so flags and `bunfig.toml` override `tsconfig.json`. The [email templates](/blog/email-templates-without-a-template-framework) previously relied on a global `jsx = "react"` in `bunfig.toml`, `jsx: { runtime: "classic" }` in the build script, and per-file `oxlint-disable` comments plus `void emailElement;` to keep every tool quiet.
+
+Adding `/** @jsxRuntime classic */` to those four files and declaring `emailElement.JSX` once on the factory let me delete all of those workarounds.
+
+## What stayed as-is
+
+Two Bun 1.5 features didn't fit yet:
+
+- **`import source` for WebAssembly**: `scripts/subset-fonts.ts` loads `harfbuzz-subset.wasm` at startup and works with `import source` at runtime, but TypeScript 6.0 (which `astro check` runs) cannot parse the syntax yet.
+- **HTTP/2 in `Bun.serve()`**: requires TLS on the Bun listener, while this container listens on plain HTTP port 3000 behind a reverse proxy.
+
+Everything else from the release — lower idle CPU, faster gzip and Brotli compression for `@elysia/compress`, and faster `bun:sqlite` — came along just by bumping the base image to `oven/bun:1.5`.
